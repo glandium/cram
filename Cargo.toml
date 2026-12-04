@@ -9,4 +9,7 @@ publish = false
 name = "cram"
 
 [dependencies]
+libc = "0.2.191"
+os_pipe = "1.2.4"
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf"] }
+tempfile = "3.27.0"

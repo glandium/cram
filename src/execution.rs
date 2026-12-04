@@ -4,8 +4,7 @@ use crate::transcript::{parse, LineKind};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -75,20 +74,30 @@ pub fn run(input: &[u8], indent: usize, shell: &Shell<'_>) -> io::Result<Outcome
     writeln!(script, "echo {marker} {} $?", lines.len())?;
 
     // Both streams must share one pipe to retain their relative ordering.
-    let (mut reader, writer) = UnixStream::pair()?;
+    let (mut reader, writer) = os_pipe::pipe()?;
     let stderr = writer.try_clone()?;
-    let stdout_fd: OwnedFd = writer.into();
-    let stderr_fd: OwnedFd = stderr.into();
-    let mut child = Command::new(shell.executable)
+    let mut command = Command::new(shell.executable);
+    command
         .args(shell.args)
         .arg("-")
         .current_dir(shell.cwd)
         .envs(shell.env.iter().cloned())
         .env("TESTSHELL", shell.executable)
         .stdin(Stdio::piped())
-        .stdout(Stdio::from(stdout_fd))
-        .stderr(Stdio::from(stderr_fd))
-        .spawn()?;
+        .stdout(Stdio::from(writer))
+        .stderr(Stdio::from(stderr));
+    // Python resets its ignored SIGPIPE disposition in test processes.
+    // signal() is async-signal-safe, and this closure runs after fork.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::signal(libc::SIGPIPE, libc::SIG_DFL) == libc::SIG_ERR {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    drop(command);
     let reader_thread = std::thread::spawn(move || {
         let mut output = Vec::new();
         reader.read_to_end(&mut output).map(|_| output)
