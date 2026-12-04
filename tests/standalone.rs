@@ -120,7 +120,7 @@ fn existing_behavioral_suite_runs_without_python() {
             .env_remove("COVERAGE")
             .env_remove("PYTHON")
             .env_remove("PYTHONPATH")
-            .args(["--shell", shell, "-q"])
+            .args(["--shell", shell])
             .args(&transcripts)
             .output()
             .unwrap();
