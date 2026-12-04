@@ -95,6 +95,21 @@ fn existing_behavioral_suite_runs_without_python() {
     .unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let binary = env!("CARGO_BIN_EXE_cram");
+    // Discover top-level .t files independently of the runner under test.
+    let mut transcripts: Vec<_> = fs::read_dir(root.join("tests"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "t"))
+        .filter(|path| {
+            !path
+                .file_name()
+                .unwrap()
+                .as_encoded_bytes()
+                .starts_with(b".")
+        })
+        .collect();
+    transcripts.sort();
+    assert!(!transcripts.is_empty(), "no transcript fixtures found");
     for shell in ["/bin/sh", "/bin/bash"] {
         let output = Command::new(binary)
             .current_dir(root)
@@ -105,18 +120,8 @@ fn existing_behavioral_suite_runs_without_python() {
             .env_remove("COVERAGE")
             .env_remove("PYTHON")
             .env_remove("PYTHONPATH")
-            .args([
-                "--shell",
-                shell,
-                "-q",
-                "tests/usage.t",
-                "tests/config.t",
-                "tests/debug.t",
-                "tests/xunit.t",
-                "tests/test.t",
-                "tests/encoding.t",
-                "tests/interactive.t",
-            ])
+            .args(["--shell", shell, "-q"])
+            .args(&transcripts)
             .output()
             .unwrap();
         assert!(
@@ -125,10 +130,11 @@ fn existing_behavioral_suite_runs_without_python() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(
-            output.stdout,
-            b".......\n# Ran 7 tests, 0 skipped, 0 failed.\n"
-        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let (progress, summary) = stdout.split_once('\n').expect("missing test summary");
+        assert_eq!(progress.len(), transcripts.len());
+        assert!(progress.bytes().all(|byte| matches!(byte, b'.' | b's')));
+        assert!(summary.starts_with(&format!("# Ran {} tests, ", transcripts.len())));
     }
 }
 

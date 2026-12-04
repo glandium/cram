@@ -2,7 +2,7 @@
 """Compare a candidate Cram executable with the repository's Python CLI.
 
 Example: python3 tests/support/compare.py /absolute/path/to/cram
-The candidate is a single executable path; fixtures run in isolated directories.
+The candidate is one executable path; fixtures run in isolated directories.
 """
 
 import argparse
@@ -38,7 +38,8 @@ CONFIG_CASES = {
     "config-multiline-blank": b"[cram]\nverbose =\n\n    true\n",
     "config-trailing-blank": b"[cram]\nverbose = true\n\nquiet = false\n",
     "config-defaults": b"[DEFAULT]\nverbose = true\n[cram]\nindent = 2\n",
-    "config-repeated-default": b"[DEFAULT]\nverbose = true\n[DEFAULT]\nindent = 2\n[cram]\n",
+    "config-repeated-default": (b"[DEFAULT]\nverbose = true\n"
+                                b"[DEFAULT]\nindent = 2\n[cram]\n"),
     "config-comments": b"[cram] # section\nverbose: yes\n",
     "config-invalid-preserve-env": b"[cram]\npreserve-env = maybe\n",
     "config-invalid-keep-tmpdir": b"[cram]\nkeep-tmpdir = maybe\n",
@@ -57,7 +58,8 @@ def run(command, fixture, options, directory, config=None, filename="case.t"):
     result = subprocess.run(command + options + [filename], cwd=directory,
                             env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
-    files = {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+    files = {p.name: p.read_bytes() for p in directory.iterdir()
+             if p.is_file()}
     return result.returncode, result.stdout, result.stderr, files
 
 
@@ -73,7 +75,9 @@ def main():
                  for name, (fixture, options) in CASES.items()]
         cases += [(name, b"  $ echo ok\n  ok\n", [], config, "case.t")
                   for name, config in CONFIG_CASES.items()]
-        cases.append(("non-utf8-shell", b"  $ true\n", ["--shell", os.fsdecode(b"missing-\xff")], None, "case.t"))
+        cases.append(("non-utf8-shell", b"  $ true\n",
+                      ["--shell", os.fsdecode(b"missing-\xff")],
+                      None, "case.t"))
         cases.append(("non-utf8-filename", b"  $ echo ok\n  ok\n", ["-v"],
                       None, os.fsdecode(b"non-utf8-\xff.t")))
         for name, fixture, options, config, filename in cases:
@@ -81,17 +85,20 @@ def main():
             expected_dir, actual_dir = base / "python", base / "candidate"
             expected_dir.mkdir(parents=True)
             actual_dir.mkdir()
-            expected = run(oracle, fixture, options, expected_dir, config, filename)
-            actual = run([candidate], fixture, options, actual_dir, config, filename)
+            expected = run(oracle, fixture, options, expected_dir,
+                           config, filename)
+            actual = run([candidate], fixture, options, actual_dir,
+                         config, filename)
             if expected == actual:
                 print(f"{name}: match")
             else:
                 failed = True
                 print(f"{name}: mismatch")
-                for label, left, right in zip(
-                        ("exit status", "stdout", "stderr", "files"), expected, actual):
+                labels = ("exit status", "stdout", "stderr", "files")
+                for label, left, right in zip(labels, expected, actual):
                     if left != right:
-                        print(f"  {label}:\n    Python: {left!r}\n    candidate: {right!r}")
+                        print(f"  {label}:\n    Python: {left!r}\n"
+                              f"    candidate: {right!r}")
     return int(failed)
 
 

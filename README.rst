@@ -35,18 +35,13 @@ To test the rewrite, run::
     cargo test
     cargo test --features python-oracle
     cargo clippy --all-targets --all-features -- -D warnings
-    cargo build
-    PYTHONPATH="$PWD" CRAM_EXEC="$PWD/target/debug/cram" \
-        target/debug/cram --shell=/bin/sh tests
 
-The default ``cargo test`` suite does not require Python. It includes the
-seven core behavioral fixtures under both ``/bin/sh`` and Bash, with only
-their required Unix utilities on ``PATH``. The optional ``python-oracle``
-feature enables differential tests against the Python implementation.
-The legacy Python doctests also require Python; some legacy lint and distribution tests are skipped if their
-optional tools are not installed. Set ``--shell=/bin/bash`` to exercise
-Bash instead. ``CRAM_EXEC`` directs nested calls in Cram's own tests to the
-Rust executable.
+The default ``cargo test`` suite does not require Python. It discovers and
+runs ``tests/*.t`` under both ``/bin/sh`` and Bash, with only their required
+Unix utilities on ``PATH``. The legacy Python doctest and the lint and
+distribution checks therefore skip in this run. The optional
+``python-oracle`` feature enables differential tests and another run of all
+transcripts with Python and any installed Python tooling available.
 
 Here's a snippet from `Cram's own test suite`_::
 
