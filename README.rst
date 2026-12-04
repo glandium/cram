@@ -38,8 +38,10 @@ To test the rewrite, run::
         target/debug/cram --shell=/bin/sh tests
 
 The standalone end-to-end checks can be run without Python using
-``cargo test --test standalone``. The other development tests use Python as
-an oracle and to run the legacy Python doctests; some legacy lint and distribution tests are skipped if their
+``cargo test --test standalone``. These include the seven core behavioral
+fixtures under both ``/bin/sh`` and Bash, with only their required Unix
+utilities on ``PATH``. The other development tests use Python as an oracle
+and to run the legacy Python doctests; some legacy lint and distribution tests are skipped if their
 optional tools are not installed. Set ``--shell=/bin/bash`` to exercise
 Bash instead. ``CRAM_EXEC`` directs nested calls in Cram's own tests to the
 Rust executable.

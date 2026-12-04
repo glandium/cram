@@ -63,3 +63,71 @@ fn processes_configuration_and_escaped_output_without_python() {
         b"bytes.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
     );
 }
+
+#[test]
+fn existing_behavioral_suite_runs_without_python() {
+    use std::os::unix::fs::symlink;
+    use std::path::{Path, PathBuf};
+
+    fn executable(name: &str) -> Option<PathBuf> {
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|part| part.join(name))
+            .find(|path| path.is_file())
+    }
+
+    let tools = tempfile::tempdir().unwrap();
+    for name in [
+        "cat", "chmod", "cp", "cut", "find", "head", "ls", "mkdir", "mv", "patch", "rm", "sort",
+    ] {
+        let source =
+            executable(name).unwrap_or_else(|| panic!("required test utility {name} not found"));
+        symlink(source, tools.path().join(name)).unwrap();
+    }
+    let checksum = if executable("md5").is_some() {
+        "md5"
+    } else {
+        "md5sum"
+    };
+    symlink(
+        executable(checksum).expect("md5 or md5sum required"),
+        tools.path().join(checksum),
+    )
+    .unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let binary = env!("CARGO_BIN_EXE_cram");
+    for shell in ["/bin/sh", "/bin/bash"] {
+        let output = Command::new(binary)
+            .current_dir(root)
+            .env("PATH", tools.path())
+            .env("CRAM_EXEC", binary)
+            .env_remove("CRAM")
+            .env_remove("CRAMRC")
+            .env_remove("COVERAGE")
+            .env_remove("PYTHON")
+            .env_remove("PYTHONPATH")
+            .args([
+                "--shell",
+                shell,
+                "-q",
+                "tests/usage.t",
+                "tests/config.t",
+                "tests/debug.t",
+                "tests/xunit.t",
+                "tests/test.t",
+                "tests/encoding.t",
+                "tests/interactive.t",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{shell}:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            b".......\n# Ran 7 tests, 0 skipped, 0 failed.\n"
+        );
+    }
+}
