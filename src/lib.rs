@@ -7,3 +7,5 @@ pub mod transcript;
 pub mod execution;
 
 pub mod matching;
+
+pub mod diff;
