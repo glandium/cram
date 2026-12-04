@@ -3,3 +3,5 @@
 //! The Python implementation remains the CLI until the Rust runner is ready.
 
 pub mod transcript;
+
+pub mod execution;
