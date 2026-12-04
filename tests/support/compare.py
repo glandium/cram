@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Compare a candidate Cram executable with the repository's Python CLI.
+
+Example: python3 tests/support/compare.py /absolute/path/to/cram
+The candidate is a single executable path; fixtures run in isolated directories.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+CASES = {
+    "pass": (b"  $ value=hello\n  $ echo $value\n  hello\n", []),
+    "failure": (b"  $ printf actual\n  expected\n", []),
+    "escaped": (b"  $ printf '\\377\\n'\n  \\xff (esc)\n", []),
+    "skip": (b"  $ exit 80\n", []),
+    "indent": (b"    $ echo hello\n    hello\n", ["--indent=4"]),
+    "interactive": (b"  $ echo actual\n  expected\n", ["-i", "-y"]),
+}
+
+
+def run(command, fixture, options, directory):
+    path = directory / "case.t"
+    path.write_bytes(fixture)
+    env = os.environ.copy()
+    env.pop("CRAM", None)
+    env.pop("CRAMRC", None)
+    env["PYTHONPATH"] = str(ROOT)
+    result = subprocess.run(command + options + ["case.t"], cwd=directory,
+                            env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    files = {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+    return result.returncode, result.stdout, result.stderr, files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidate", help="path to candidate executable")
+    args = parser.parse_args()
+    candidate = str(Path(args.candidate).resolve())
+    oracle = [sys.executable, str(ROOT / "scripts/cram")]
+    failed = False
+    with tempfile.TemporaryDirectory(prefix="cram-compare-") as tmp:
+        for name, (fixture, options) in CASES.items():
+            base = Path(tmp) / name
+            expected_dir, actual_dir = base / "python", base / "candidate"
+            expected_dir.mkdir(parents=True)
+            actual_dir.mkdir()
+            expected = run(oracle, fixture, options, expected_dir)
+            actual = run([candidate], fixture, options, actual_dir)
+            if expected == actual:
+                print(f"{name}: match")
+            else:
+                failed = True
+                print(f"{name}: mismatch")
+                for label, left, right in zip(
+                        ("exit status", "stdout", "stderr", "files"), expected, actual):
+                    if left != right:
+                        print(f"  {label}:\n    Python: {left!r}\n    candidate: {right!r}")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

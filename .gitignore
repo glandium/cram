@@ -25,3 +25,5 @@ cram.egg-info
 tags
 cscope.*
 .idea
+
+/target/
