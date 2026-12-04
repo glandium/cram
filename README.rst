@@ -7,68 +7,46 @@ Cram tests look like snippets of interactive shell sessions. Cram runs
 each command and compares the command output in the test with the
 command's actual output.
 
-Rust implementation
--------------------
+Installation
+------------
 
-This repository contains an in-progress Rust rewrite of the Cram command
-line program for Unix. To build and run it from a checkout::
+Cram's Rust implementation targets Unix. It needs a Unix shell to run
+commands and ``patch`` for interactive acceptance of changed output. Python
+is not required at runtime.
 
-    cargo build --release
-    ./target/release/cram path/to/tests
-
-To install it locally with Cargo::
+From a checkout, build and install with Cargo::
 
     cargo install --path . --locked
 
-The Rust executable does not require Python at runtime. It requires a Unix
-shell, and interactive acceptance (``-i``) also requires ``patch``. The
-existing Python implementation and its installation instructions remain
-below during the rewrite. The Rust executable is not yet a compatibility
-release: its configuration parser covers the common ``[cram]`` settings,
-but does not yet implement every Python ConfigParser behavior, and errors
-for malformed files use Rust diagnostics rather than Python tracebacks. Its ``(re)``
-patterns use Rust's byte-oriented regex syntax, which does not support
-lookaround or backreferences and differs from Python in some other details.
+The executable is installed as ``cram`` in Cargo's bin directory. You can
+also build it without installing::
 
-To test the rewrite, run::
+    cargo build --release --locked
+    ./target/release/cram path/to/tests
 
-    cargo test
-    cargo test --features python-oracle
-    cargo clippy --all-targets --all-features -- -D warnings
+Alternatively, install with make. For a user-local installation::
 
-The default ``cargo test`` suite does not require Python. It discovers and
-runs ``tests/*.t`` under both ``/bin/sh`` and Bash, with only their required
-Unix utilities on ``PATH``. The legacy Python doctest and the lint and
-distribution checks therefore skip in this run. The optional
-``python-oracle`` feature enables differential tests and another run of all
-transcripts with Python and any installed Python tooling available.
+    make install PREFIX="$HOME/.local"
 
-Here's a snippet from `Cram's own test suite`_::
+The Makefile supports ``DESTDIR`` for staged installations. ``make dist``
+creates a Cargo source package in ``target/package``; the package is not
+currently published to a registry.
 
-    Set up cram alias and example tests:
+Test format
+-----------
 
-      $ . "$TESTDIR"/setup.sh
+A Cram test contains commands, expected output, and explanatory text::
 
-    Usage:
+    A simple command:
 
-      $ cram -h
-      [Uu]sage: cram \[OPTIONS\] TESTS\.\.\. (re)
+      $ printf 'hello\n'
+      hello
 
-      [Oo]ptions: (re)
-        -h, --help          show this help message and exit
-        -V, --version       show version information and exit
-        -q, --quiet         don't print diffs
-        -v, --verbose       show filenames and test status
-        -i, --interactive   interactively merge changed test output
-        -d, --debug         write script output directly to the terminal
-        -y, --yes           answer yes to all questions
-        -n, --no            answer no to all questions
-        -E, --preserve-env  don't reset common environment variables
-        --keep-tmpdir       keep temporary directories
-        --shell=PATH        shell to use for running tests (default: /bin/sh)
-        --shell-opts=OPTS   arguments to invoke shell with
-        --indent=NUM        number of spaces to use for indentation (default: 2)
-        --xunit-file=PATH   path to write xUnit XML output
+    Shell state persists within a test:
+
+      $ value=world
+      $ echo "$value"
+      world
 
 The format in a nutshell:
 
@@ -84,7 +62,7 @@ The format in a nutshell:
   output.
 
 * Output lines ending with a space and the keyword ``(re)`` are
-  matched as `Perl-compatible regular expressions`_.
+  matched as `Rust byte regular expressions`_.
 
 * Lines ending with a space and the keyword ``(glob)`` are matched
   with a glob-like syntax. The only special characters supported are
@@ -103,27 +81,7 @@ The format in a nutshell:
 
 * Anything else is a comment.
 
-.. _Cram's own test suite: https://github.com/brodie/cram/blob/master/tests/usage.t
-.. _Perl-compatible regular expressions: https://en.wikipedia.org/wiki/Perl_Compatible_Regular_Expressions
-
-
-Download
---------
-
-* `cram-0.8.tar.gz`_ (32 KB, requires Python 3.3 or newer)
-
-.. _cram-0.8.tar.gz: https://bitheap.org/cram/cram-0.8.tar.gz
-
-
-Installation
-------------
-
-Install Cram using make::
-
-    $ wget https://bitheap.org/cram/cram-0.8.tar.gz
-    $ tar zxvf cram-0.8.tar.gz
-    $ cd cram-0.8
-    $ make install
+.. _Rust byte regular expressions: https://docs.rs/regex/latest/regex/#syntax
 
 
 Usage
@@ -134,39 +92,11 @@ Cram will print a dot for each passing test. If a test fails, a
 and the actual output. Skipped tests (empty tests and tests that exit
 with return code ``80``) are marked with ``s`` instead of a dot.
 
-For example, if we run Cram on `its own example tests`_::
+For example, running a passing and an empty test::
 
-    .s.!
-    --- examples/fail.t
-    +++ examples/fail.t.err
-    @@ -3,21 +3,22 @@
-       $ echo 1
-       1
-       $ echo 1
-    -  2
-    +  1
-       $ echo 1
-       1
-
-     Invalid regex:
-
-       $ echo 1
-    -  +++ (re)
-    +  1
-
-     Offset regular expression:
-
-       $ printf 'foo\nbar\nbaz\n\n1\nA\n@\n'
-       foo
-    +  bar
-       baz
-
-       \d (re)
-       [A-Z] (re)
-    -  #
-    +  @
-    s.
-    # Ran 6 tests, 2 skipped, 1 failed.
+    $ cram examples/bare.t examples/empty.t
+    .s
+    # Ran 2 tests, 1 skipped, 0 failed.
 
 Cram will also write the test with its actual output to
 ``examples/fail.t.err``, allowing you to use other diff tools. This
@@ -223,23 +153,42 @@ a test, try adding the ``-n`` option to prevent it from closing
 waiting for the test shell's ``stdout`` to be fully closed.
 
 .. _unified context diff: https://en.wikipedia.org/wiki/Diff#Unified_format
-.. _its own example tests: https://github.com/brodie/cram/tree/master/examples
 
+
+Compatibility
+-------------
+
+The Rust executable supports the Cram transcript format and command-line
+workflows covered by this repository's behavioral tests. Its regular
+expression engine differs from Python's: in particular, lookaround and
+backreferences are not supported. Literal equality is checked before a
+line's ``(re)`` or ``(glob)`` annotation is interpreted.
+
+The configuration parser supports the common ``[cram]`` settings, but does
+not reproduce every Python ConfigParser behavior. Malformed files produce
+Rust diagnostics instead of Python tracebacks. The previous Python
+implementation remains in this checkout as a development oracle; the Rust
+rewrite does not provide Python API compatibility.
 
 Development
 -----------
 
-Download the official development repository using Git_::
+Run the Rust test suite and lint checks::
 
-    git clone https://github.com/brodie/cram.git
+    cargo test --locked
+    cargo clippy --locked --all-targets --all-features -- -D warnings
+    cargo fmt --check
 
-Test Cram using Cram::
+``make test`` runs the default Cargo tests. They run the top-level ``.t``
+fixtures under both ``/bin/sh`` and Bash with only their required Unix
+utilities on ``PATH``. The Python doctest and legacy Python lint and
+distribution checks skip in that environment.
 
-    pip install -r requirements.txt
-    make test
+To run the differential tests against the Python implementation and rerun
+the transcripts with Python available::
 
-Visit GitHub_ if you'd like to fork the project, watch for new changes, or
-report issues.
+    cargo test --locked --features python-oracle
 
-.. _Git: http://git-scm.com/
-.. _GitHub: https://github.com/brodie/cram
+``make test-oracle`` runs the same checks. The optional legacy lint and
+distribution tests run when their respective Python tools are installed.
+The GitHub workflow runs both test modes on Linux and macOS.
