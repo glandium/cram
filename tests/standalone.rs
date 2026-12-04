@@ -182,3 +182,22 @@ fn discovery_ignores_symlinked_directories_and_dot_root_files() {
         b".hidden/visible.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
     );
 }
+
+#[test]
+fn preserves_cr_and_missing_newline_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("output.t"),
+        b"  $ printf 'a\\rb\\n'\n  a\\r (no-eol) (esc)\n  b\n  $ printf end\n  end (no-eol)\n",
+    )
+    .unwrap();
+    let output = cram(dir, &["output.t"]);
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
+}
