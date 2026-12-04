@@ -1,5 +1,7 @@
 //! Preliminary Unix CLI for the Rust runner.
 
+mod config;
+
 use cram::runner::{discover, Options, Runner, Status};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -30,8 +32,33 @@ struct Cli {
 }
 
 fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
+    let defaults = config::read()?;
     let mut options = Cli::default();
-    let mut args = args.peekable();
+    for (key, target) in [
+        ("quiet", &mut options.quiet),
+        ("verbose", &mut options.verbose),
+        ("interactive", &mut options.interactive),
+        ("yes", &mut options.yes),
+        ("no", &mut options.no),
+    ] {
+        if let Some(value) = defaults.get(key) {
+            *target = config::boolean(key, value)?;
+        }
+    }
+    options.shell = defaults.get("shell").map(OsString::from);
+    let mut all_args: Vec<OsString> = args.collect();
+    if let Some(value) = std::env::var_os("CRAM") {
+        let value = value
+            .to_str()
+            .ok_or_else(|| "CRAM must be valid UTF-8".to_owned())?;
+        all_args.extend(
+            shell_words::split(value)
+                .map_err(|err| format!("invalid CRAM: {err}"))?
+                .into_iter()
+                .map(OsString::from),
+        );
+    }
+    let mut args = all_args.into_iter().peekable();
     let mut positional = false;
     while let Some(arg) = args.next() {
         let Some(s) = arg.to_str() else {
@@ -105,6 +132,15 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                     _ => return Err(format!("no such option: -{flag}")),
                 }
             }
+        }
+    }
+    if options.indent.is_none() && !options.help {
+        if let Some(value) = defaults.get("indent") {
+            options.indent = Some(
+                value
+                    .parse()
+                    .map_err(|_| format!("option --indent: invalid integer value: '{value}'"))?,
+            );
         }
     }
     Ok(options)
