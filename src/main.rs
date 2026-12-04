@@ -34,6 +34,65 @@ struct Cli {
     version: bool,
 }
 
+fn indent(value: &str) -> Result<usize, String> {
+    let (negative, digits) = match value.as_bytes().first() {
+        Some(b'-') => (true, &value[1..]),
+        Some(b'+') => (false, &value[1..]),
+        _ => (false, value),
+    };
+    let (radix, digits) = if digits.starts_with("0x") || digits.starts_with("0X") {
+        (16, &digits[2..])
+    } else if digits.starts_with("0o") || digits.starts_with("0O") {
+        (8, &digits[2..])
+    } else if digits.starts_with("0b") || digits.starts_with("0B") {
+        (2, &digits[2..])
+    } else {
+        (10, digits)
+    };
+    let parsed = usize::from_str_radix(digits, radix)
+        .map_err(|_| format!("option --indent: invalid integer value: '{value}'"))?;
+    Ok(if negative { 0 } else { parsed })
+}
+
+fn long_option(name: &str) -> Result<&'static str, String> {
+    const OPTIONS: &[&str] = &[
+        "debug",
+        "help",
+        "indent",
+        "interactive",
+        "keep-tmpdir",
+        "no",
+        "preserve-env",
+        "quiet",
+        "shell",
+        "shell-opts",
+        "verbose",
+        "version",
+        "xunit-file",
+        "yes",
+    ];
+    if let Some(&exact) = OPTIONS.iter().find(|&&option| option == name) {
+        return Ok(exact);
+    }
+    let matches: Vec<_> = OPTIONS
+        .iter()
+        .copied()
+        .filter(|option| option.starts_with(name))
+        .collect();
+    match matches.as_slice() {
+        [] => Err(format!("no such option: --{name}")),
+        [option] => Ok(option),
+        _ => Err(format!(
+            "ambiguous option: --{name} ({}?)",
+            matches
+                .iter()
+                .map(|v| format!("--{v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
     let defaults = config::read()?;
     let mut options = Cli::default();
@@ -82,6 +141,11 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                 Some((a, b)) => (a, Some(b)),
                 None => (long, None),
             };
+            let name = long_option(name)?;
+            if inline.is_some() && !matches!(name, "shell" | "shell-opts" | "indent" | "xunit-file")
+            {
+                return Err(format!("--{name} option does not take a value"));
+            }
             match name {
                 "help" if inline.is_none() => options.help = true,
                 "version" if inline.is_none() => options.version = true,
@@ -111,13 +175,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                             )
                         }
                         "indent" => {
-                            options.indent =
-                                Some(value.to_string_lossy().parse().map_err(|_| {
-                                    format!(
-                                        "option --indent: invalid integer value: '{}'",
-                                        value.to_string_lossy()
-                                    )
-                                })?)
+                            options.indent = Some(indent(&value.to_string_lossy())?);
                         }
                         _ => unreachable!(),
                     }
@@ -143,11 +201,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
     }
     if options.indent.is_none() && !options.help {
         if let Some(value) = defaults.get("indent") {
-            options.indent = Some(
-                value
-                    .parse()
-                    .map_err(|_| format!("option --indent: invalid integer value: '{value}'"))?,
-            );
+            options.indent = Some(indent(value)?);
         }
     }
     Ok(options)
@@ -248,7 +302,10 @@ fn run() -> io::Result<u8> {
     }
     let shell_name = cli.shell.as_deref().unwrap_or(OsStr::new("/bin/sh"));
     let Some(shell) = which(shell_name) else {
-        eprintln!("shell not found: {}", shell_name.to_string_lossy());
+        let mut stderr = io::stderr().lock();
+        stderr.write_all(b"shell not found: ")?;
+        stderr.write_all(shell_name.as_bytes())?;
+        stderr.write_all(b"\n")?;
         return Ok(2);
     };
     let patch_cmd = if cli.interactive {

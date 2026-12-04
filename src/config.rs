@@ -13,17 +13,36 @@ pub fn read() -> Result<HashMap<String, String>, String> {
     };
     let mut section = String::new();
     let mut has_cram = false;
-    let mut defaults = HashMap::new();
-    let mut values = HashMap::new();
+    let mut defaults: HashMap<String, String> = HashMap::new();
+    let mut values: HashMap<String, String> = HashMap::new();
+    let mut previous: Option<(String, usize)> = None;
     for (number, raw_line) in text.lines().enumerate() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].to_owned();
-            has_cram |= section == "cram";
-            continue;
+        let indentation = raw_line.len() - raw_line.trim_start().len();
+        if let Some((key, last_indent)) = &previous {
+            if indentation > *last_indent {
+                let target = match section.as_str() {
+                    "DEFAULT" => Some(&mut defaults),
+                    "cram" => Some(&mut values),
+                    _ => None,
+                };
+                if let Some(value) = target.and_then(|map| map.get_mut(key)) {
+                    value.push('\n');
+                    value.push_str(line);
+                }
+                continue;
+            }
+        }
+        if let Some(rest) = line.strip_prefix('[') {
+            if let Some((name, _)) = rest.split_once(']') {
+                section = name.to_owned();
+                has_cram |= section == "cram";
+                previous = None;
+                continue;
+            }
         }
         let Some((key, value)) = line.split_once(['=', ':']) else {
             return Err(format!("invalid configuration at line {}", number + 1));
@@ -34,12 +53,14 @@ pub fn read() -> Result<HashMap<String, String>, String> {
                 number + 1
             ));
         }
+        let key = key.trim().to_ascii_lowercase();
+        previous = Some((key.clone(), indentation));
         let target = match section.as_str() {
             "DEFAULT" => &mut defaults,
             "cram" => &mut values,
             _ => continue,
         };
-        target.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+        target.insert(key, value.trim().to_owned());
     }
     if !has_cram {
         return Ok(HashMap::new());
@@ -106,6 +127,14 @@ pub fn boolean(key: &str, value: &str) -> Result<bool, String> {
     match value.to_ascii_lowercase().as_str() {
         "1" | "yes" | "true" | "on" => Ok(true),
         "0" | "no" | "false" | "off" => Ok(false),
-        _ => Err(format!("--{key}: invalid boolean value: '{value}'")),
+        _ => {
+            let value = value
+                .replace('\\', "\\\\")
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+                .replace('\t', "\\t")
+                .replace('\'', "\\'");
+            Err(format!("--{key}: invalid boolean value: '{value}'"))
+        }
     }
 }

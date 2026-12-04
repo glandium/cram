@@ -176,7 +176,7 @@ fn reconstruct(
     let captured = output
         .get(..output.len().saturating_sub(1))
         .unwrap_or_default();
-    for line in captured.split_inclusive(|&b| b == b'\n') {
+    for line in split_output_lines(captured) {
         let found = line
             .windows(marker.len())
             .position(|window| window == marker);
@@ -218,6 +218,27 @@ fn reconstruct(
         result.extend(bytes);
     }
     Ok(result)
+}
+
+// Python bytes.splitlines(True) recognizes CR, LF, and CRLF in captured output.
+fn split_output_lines(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' || bytes[i] == b'\n' {
+            if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                i += 1;
+            }
+            lines.push(&bytes[start..=i]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < bytes.len() {
+        lines.push(&bytes[start..]);
+    }
+    lines
 }
 
 fn append_output(result: &mut Vec<u8>, out: &[u8], indent: usize) {
