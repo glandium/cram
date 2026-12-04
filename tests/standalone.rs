@@ -131,3 +131,54 @@ fn existing_behavioral_suite_runs_without_python() {
         );
     }
 }
+
+#[test]
+fn discovery_ignores_symlinked_directories_and_dot_root_files() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::create_dir(dir.join("suite")).unwrap();
+    fs::create_dir(dir.join("target")).unwrap();
+    fs::write(dir.join("suite/real.t"), b"  $ true\n").unwrap();
+    fs::write(dir.join("target/hidden-from-link.t"), b"  $ false\n").unwrap();
+    symlink("../target", dir.join("suite/link.t")).unwrap();
+    let output = cram(dir, &["-qv", "suite"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b"suite/real.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+    );
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("root.t"), b"  $ false\n").unwrap();
+    fs::create_dir(dir.join("nested")).unwrap();
+    fs::write(dir.join("nested/pass.t"), b"  $ true\n").unwrap();
+    let output = cram(dir, &["-qv", "."]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b"nested/pass.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+    );
+
+    fs::create_dir(dir.join(".hidden")).unwrap();
+    fs::write(dir.join(".hidden/visible.t"), b"  $ true\n").unwrap();
+    let output = cram(dir, &["-qv", ".hidden/"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b".hidden/visible.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+    );
+}

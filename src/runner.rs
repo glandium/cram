@@ -197,11 +197,19 @@ fn walk(path: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
         let ty = entry.file_type()?;
         if ty.is_dir() {
             dirs.push(entry.path());
-        } else {
+        } else if !ty.is_symlink() || !entry.path().is_dir() {
+            // os.walk classifies symlinks to directories as directories, but
+            // does not descend into them when followlinks is false.
             files.push(entry.file_name());
         }
     }
-    if !path.file_name().is_some_and(hidden) {
+    let root_name = path
+        .as_os_str()
+        .as_bytes()
+        .rsplit(|&b| b == b'/')
+        .next()
+        .unwrap_or_default();
+    if !root_name.starts_with(b".") {
         files.sort();
         for file in files {
             if !hidden(&file) && file.as_bytes().ends_with(b".t") {
