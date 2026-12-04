@@ -199,3 +199,39 @@ fn ignores_unreadable_config_paths_and_validates_config_booleans() {
             .contains(&format!("--{key}: invalid boolean value: 'maybe'")));
     }
 }
+
+#[test]
+fn expands_named_users_and_missing_home_from_passwd() {
+    use std::ffi::OsString;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("config"), b"[cram]\nverbose = true\n").unwrap();
+    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
+    let id = Command::new("/usr/bin/id").arg("-un").output().unwrap();
+    assert!(id.status.success());
+    let name = String::from_utf8(id.stdout).unwrap();
+    let name = name.trim();
+    for prefix in [format!("~{name}"), "~".to_owned()] {
+        // Traverse back to the root from the passwd home, then into the fixture.
+        let mut config = OsString::from(format!("{prefix}/../../../../../../.."));
+        config.push(dir.path().join("config"));
+        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("HOME")
+            .env_remove("CRAM")
+            .env("CRAMRC", config)
+            .arg("case.t")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            b"case.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+        );
+    }
+}

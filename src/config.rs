@@ -1,7 +1,7 @@
 //! Read the small set of CLI defaults supplied by a Cram configuration file.
 
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
@@ -116,21 +116,70 @@ fn expand(raw: &OsStr) -> PathBuf {
             result.extend_from_slice(&raw[start..i]);
         }
     }
-    if (result == b"~" || result.starts_with(b"~/")) && std::env::var_os("HOME").is_some() {
-        let home = std::env::var_os("HOME").unwrap();
-        let mut expanded = home.as_bytes().to_vec();
-        // os.path.expanduser avoids a double slash for HOME=/.
-        if expanded.ends_with(b"/") {
-            expanded.pop();
-        }
-        expanded.extend_from_slice(&result[1..]);
-        result = if expanded.is_empty() {
-            b"/".to_vec()
+    if result.first() == Some(&b'~') {
+        let end = result
+            .iter()
+            .position(|&b| b == b'/')
+            .unwrap_or(result.len());
+        let user = &result[1..end];
+        let home = if user.is_empty() {
+            std::env::var_os("HOME")
+                .map(|value| value.as_bytes().to_vec())
+                .or_else(|| passwd_home(None))
         } else {
-            expanded
+            passwd_home(Some(user))
         };
+        if let Some(mut home) = home {
+            while home.ends_with(b"/") {
+                home.pop();
+            }
+            home.extend_from_slice(&result[end..]);
+            result = if home.is_empty() { b"/".to_vec() } else { home };
+        }
     }
     PathBuf::from(OsString::from_vec(result))
+}
+
+// Resolve passwd entries without using libc's non-reentrant static storage.
+fn passwd_home(user: Option<&[u8]>) -> Option<Vec<u8>> {
+    let username = match user {
+        Some(bytes) => Some(CString::new(bytes).ok()?),
+        None => None,
+    };
+    let mut capacity = 4096;
+    loop {
+        let mut buffer = vec![0u8; capacity];
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut found = std::ptr::null_mut();
+        // The buffer and passwd record remain alive until the home path is copied.
+        let code = unsafe {
+            match &username {
+                Some(name) => libc::getpwnam_r(
+                    name.as_ptr(),
+                    &mut entry,
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len(),
+                    &mut found,
+                ),
+                None => libc::getpwuid_r(
+                    libc::getuid(),
+                    &mut entry,
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len(),
+                    &mut found,
+                ),
+            }
+        };
+        if code == libc::ERANGE && capacity < 1_048_576 {
+            capacity *= 2;
+            continue;
+        }
+        if code != 0 || found.is_null() || entry.pw_dir.is_null() {
+            return None;
+        }
+        // libc returns a NUL-terminated path inside the supplied buffer.
+        return Some(unsafe { CStr::from_ptr(entry.pw_dir) }.to_bytes().to_vec());
+    }
 }
 
 pub fn boolean(key: &str, value: &str) -> Result<bool, String> {
