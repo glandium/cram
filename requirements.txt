@@ -1,4 +1,0 @@
-check-manifest
-coverage
-pycodestyle
-pyflakes

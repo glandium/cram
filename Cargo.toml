@@ -7,9 +7,6 @@ license = "GPL-2.0-or-later"
 repository = "https://github.com/glandium/cram"
 publish = false
 
-[features]
-python-oracle = []
-
 [lib]
 name = "cram"
 

@@ -20,23 +20,6 @@ fn supports_non_utf8_names(dir: &std::path::Path) -> bool {
     }
 }
 
-#[cfg(feature = "python-oracle")]
-#[test]
-fn compares_cli_with_python() {
-    let output = Command::new("python3")
-        .arg("tests/support/compare.py")
-        .arg(env!("CARGO_BIN_EXE_cram"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
 #[test]
 fn config_defaults_and_environment_argument_precedence() {
     use std::fs;
@@ -403,33 +386,6 @@ fn parses_non_utf8_arguments_and_hash_words() {
             .unwrap();
         assert!(output.status.success());
         assert!(dir.path().join(report_name).is_file());
-    }
-}
-
-#[cfg(feature = "python-oracle")]
-#[test]
-fn runs_all_transcript_fixtures_with_python_available() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let binary = env!("CARGO_BIN_EXE_cram");
-    for shell in ["/bin/sh", "/bin/bash"] {
-        let output = Command::new(binary)
-            .current_dir(root)
-            .env("CRAM_EXEC", binary)
-            .env("PYTHONPATH", root)
-            .env_remove("CRAM")
-            .env_remove("CRAMRC")
-            .env_remove("COVERAGE")
-            .env_remove("PYTHON")
-            .args(["--shell", shell, "-v", "tests"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{shell}:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("tests/doctest.t: passed\n"));
     }
 }
 

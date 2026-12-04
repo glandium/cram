@@ -171,10 +171,8 @@ backreferences are not supported. Literal equality is checked before a
 line's ``(re)`` or ``(glob)`` annotation is interpreted.
 
 The configuration parser supports the common ``[cram]`` settings, but does
-not reproduce every Python ConfigParser behavior. Malformed files produce
-Rust diagnostics instead of Python tracebacks. The previous Python
-implementation remains in this checkout as a development oracle; the Rust
-rewrite does not provide Python API compatibility.
+not reproduce every Python ConfigParser behavior. This experimental rewrite
+does not provide Python API compatibility.
 
 Development
 -----------
@@ -185,16 +183,7 @@ Run the Rust test suite and lint checks::
     cargo clippy --locked --all-targets --all-features -- -D warnings
     cargo fmt --check
 
-``make test`` runs the default Cargo tests. They run the top-level ``.t``
-fixtures under both ``/bin/sh`` and Bash with only their required Unix
-utilities on ``PATH``. The Python doctest and legacy Python lint and
-distribution checks skip in that environment.
-
-To run the differential tests against the Python implementation and rerun
-the transcripts with Python available::
-
-    cargo test --locked --features python-oracle
-
-``make test-oracle`` runs the same checks. The optional legacy lint and
-distribution tests run when their respective Python tools are installed.
-The GitHub workflow runs both test modes on Linux and macOS.
+``make test`` runs the Cargo tests, including the top-level ``.t`` fixtures
+under both ``/bin/sh`` and Bash with only their required Unix utilities on
+``PATH``. Fixed test vectors preserve comparison cases from the original
+implementation. The GitHub workflow runs the suite on Linux and macOS.

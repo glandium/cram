@@ -1,6 +1,0 @@
-include .coveragerc .pylintrc .travis.yml Makefile MANIFEST.in Cargo.toml Cargo.lock
-include *.md *.rst *.txt contrib/* scripts/*
-exclude contrib/PKGBUILD
-recursive-include examples *.t
-recursive-include tests *.py *.sh *.t *.rs
-recursive-include src *.rs

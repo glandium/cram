@@ -18,7 +18,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked
-      - run: cargo test --locked --features python-oracle
       - run: cargo build --locked
       - name: Verify Makefile installation
         shell: bash
@@ -27,25 +26,3 @@ jobs:
           make install DESTDIR="$stage" PREFIX=/usr
           "$stage/usr/bin/cram" --version
       - run: make dist
-
-  python-baseline:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run Python Cram's transcript suite
-        shell: bash
-        env:
-          PYTHONPATH: ${{ github.workspace }}
-          PYTHON: python3
-          CRAM_EXEC: ""
-          COVERAGE: ""
-        run: |
-          status=0
-          for shell in /bin/sh /bin/bash; do
-            python3 -m cram --shell="$shell" -v tests || status=1
-          done
-          exit "$status"

@@ -75,5 +75,5 @@ Command that closes a pipe:
 
   $ cat /dev/urandom | head -1 > /dev/null
 
-If Cram let Python's SIGPIPE handler get inherited by this script, we
+If Cram let its SIGPIPE handler get inherited by this script, we
 might see broken pipe messages.

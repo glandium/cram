@@ -17,9 +17,6 @@ quicktest:
 test:
 	$(CARGO) test --locked
 
-test-oracle:
-	$(CARGO) test --locked --features python-oracle
-
 install: build
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m 755 "$(CARGO_TARGET_DIR)/release/cram" "$(DESTDIR)$(PREFIX)/bin/cram"
@@ -30,4 +27,4 @@ dist:
 clean:
 	$(CARGO) clean
 
-.PHONY: all build check quicktest test test-oracle install dist clean
+.PHONY: all build check quicktest test install dist clean
