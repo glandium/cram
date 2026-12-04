@@ -1,3 +1,5 @@
+#![cfg(feature = "python-oracle")]
+
 use cram::matching::matches;
 use std::process::Command;
 

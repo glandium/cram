@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(all(unix, feature = "python-oracle"))]
 
 use cram::execution::{run, Shell};
 use std::io::Write;

@@ -32,16 +32,17 @@ lookaround or backreferences and differs from Python in some other details.
 To test the rewrite, run::
 
     cargo test
-    cargo clippy --all-targets -- -D warnings
+    cargo test --features python-oracle
+    cargo clippy --all-targets --all-features -- -D warnings
     cargo build
     PYTHONPATH="$PWD" CRAM_EXEC="$PWD/target/debug/cram" \
         target/debug/cram --shell=/bin/sh tests
 
-The standalone end-to-end checks can be run without Python using
-``cargo test --test standalone``. These include the seven core behavioral
-fixtures under both ``/bin/sh`` and Bash, with only their required Unix
-utilities on ``PATH``. The other development tests use Python as an oracle
-and to run the legacy Python doctests; some legacy lint and distribution tests are skipped if their
+The default ``cargo test`` suite does not require Python. It includes the
+seven core behavioral fixtures under both ``/bin/sh`` and Bash, with only
+their required Unix utilities on ``PATH``. The optional ``python-oracle``
+feature enables differential tests against the Python implementation.
+The legacy Python doctests also require Python; some legacy lint and distribution tests are skipped if their
 optional tools are not installed. Set ``--shell=/bin/bash`` to exercise
 Bash instead. ``CRAM_EXEC`` directs nested calls in Cram's own tests to the
 Rust executable.

@@ -1,3 +1,5 @@
+#![cfg(feature = "python-oracle")]
+
 use cram::diff::unified_diff;
 use std::io::Write;
 use std::process::{Command, Stdio};

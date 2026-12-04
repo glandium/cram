@@ -16,8 +16,9 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --features python-oracle
       - run: cargo build --locked
       - name: Run behavioral suite with sh and Bash
         shell: bash

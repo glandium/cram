@@ -5,6 +5,9 @@ edition = "2021"
 license = "GPL-2.0-or-later"
 publish = false
 
+[features]
+python-oracle = []
+
 [lib]
 name = "cram"
 
@@ -18,3 +21,6 @@ tempfile = "3.27.0"
 [[bin]]
 name = "cram"
 path = "src/main.rs"
+
+[dev-dependencies]
+roxmltree = "0.21.2"

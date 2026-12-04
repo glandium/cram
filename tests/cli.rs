@@ -2,6 +2,7 @@
 
 use std::process::Command;
 
+#[cfg(feature = "python-oracle")]
 #[test]
 fn compares_cli_with_python() {
     let output = Command::new("python3")
@@ -84,23 +85,24 @@ fn writes_parseable_xunit_for_skips_and_special_characters() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    let script = r#"import xml.etree.ElementTree as ET
-r = ET.parse('result.xml').getroot()
-assert (r.attrib['tests'], r.attrib['failures'], r.attrib['skipped']) == ('2', '1', '1')
-a, b = r.findall('testcase')
-assert a.attrib['name'] == 'failure&.t' and 'expected ]]>' in a.find('failure').text
-assert b.find('skipped') is not None
-"#;
-    let check = Command::new("python3")
-        .current_dir(dir.path())
-        .args(["-c", script])
-        .output()
+    let xml = fs::read_to_string(dir.path().join("result.xml")).unwrap();
+    let document = roxmltree::Document::parse(&xml).unwrap();
+    let root = document.root_element();
+    assert_eq!(root.attribute("tests"), Some("2"));
+    assert_eq!(root.attribute("failures"), Some("1"));
+    assert_eq!(root.attribute("skipped"), Some("1"));
+    let cases: Vec<_> = root
+        .children()
+        .filter(|n| n.has_tag_name("testcase"))
+        .collect();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0].attribute("name"), Some("failure&.t"));
+    let failure = cases[0]
+        .children()
+        .find(|n| n.has_tag_name("failure"))
         .unwrap();
-    assert!(
-        check.status.success(),
-        "{}",
-        String::from_utf8_lossy(&check.stderr)
-    );
+    assert!(failure.text().unwrap().contains("expected ]]>"));
+    assert!(cases[1].children().any(|n| n.has_tag_name("skipped")));
 }
 
 #[test]
