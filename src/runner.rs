@@ -29,7 +29,7 @@ impl Default for Options {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Empty,
     Skipped,

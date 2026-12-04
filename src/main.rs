@@ -1,6 +1,7 @@
 //! Preliminary Unix CLI for the Rust runner.
 
 mod config;
+mod report;
 
 use cram::runner::{discover, Options, Runner, Status};
 use std::ffi::{OsStr, OsString};
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const USAGE: &str = "Usage: cram [OPTIONS] TESTS...\n";
-const HELP: &str = "Usage: cram [OPTIONS] TESTS...\n\nOptions:\n  -h, --help          show this help message and exit\n  -V, --version       show version information and exit\n  -q, --quiet         don't print diffs\n  -v, --verbose       show filenames and test status\n  -i, --interactive   interactively merge changed test output\n  -d, --debug         write script output directly to the terminal\n  -y, --yes           answer yes to all questions\n  -n, --no            answer no to all questions\n  -E, --preserve-env  don't reset common environment variables\n  --keep-tmpdir       keep temporary directories\n  --shell=PATH        shell to use for running tests (default: /bin/sh)\n  --shell-opts=OPTS   arguments to invoke shell with\n  --indent=NUM        number of spaces to use for indentation (default: 2)\n";
+const HELP: &str = "Usage: cram [OPTIONS] TESTS...\n\nOptions:\n  -h, --help          show this help message and exit\n  -V, --version       show version information and exit\n  -q, --quiet         don't print diffs\n  -v, --verbose       show filenames and test status\n  -i, --interactive   interactively merge changed test output\n  -d, --debug         write script output directly to the terminal\n  -y, --yes           answer yes to all questions\n  -n, --no            answer no to all questions\n  -E, --preserve-env  don't reset common environment variables\n  --keep-tmpdir       keep temporary directories\n  --shell=PATH        shell to use for running tests (default: /bin/sh)\n  --shell-opts=OPTS   arguments to invoke shell with\n  --indent=NUM        number of spaces to use for indentation (default: 2)\n  --xunit-file=PATH   path to write xUnit XML output\n";
 
 #[derive(Default)]
 struct Cli {
@@ -245,10 +246,6 @@ fn run() -> io::Result<u8> {
             return Ok(2);
         }
     }
-    if cli.xunit.is_some() {
-        eprintln!("cram: --xunit-file is not implemented yet");
-        return Ok(2);
-    }
     let shell_name = cli.shell.as_deref().unwrap_or(OsStr::new("/bin/sh"));
     let Some(shell) = which(shell_name) else {
         eprintln!("shell not found: {}", shell_name.to_string_lossy());
@@ -296,6 +293,7 @@ fn run() -> io::Result<u8> {
         preserve_env: cli.preserve,
         debug: cli.debug,
     })?;
+    let mut report = cli.xunit.as_ref().map(|_| report::Report::new());
     let mut skipped = 0;
     let mut failed = 0;
     for path in &paths {
@@ -305,7 +303,11 @@ fn run() -> io::Result<u8> {
             out.write_all(b": ")?;
             out.flush()?;
         }
+        let started = std::time::Instant::now();
         let result = runner.run(path)?;
+        if let Some(report) = &mut report {
+            report.add(&result, started.elapsed());
+        }
         if cli.debug {
             continue;
         }
@@ -378,6 +380,9 @@ fn run() -> io::Result<u8> {
         );
     } else if paths.is_empty() {
         eprintln!("no tests found");
+    }
+    if let (Some(report), Some(path)) = (&report, &cli.xunit) {
+        report.write(Path::new(path))?;
     }
     if cli.keep {
         let path = runner.keep();
