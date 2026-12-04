@@ -23,6 +23,8 @@ CASES = {
     "abbreviated-option": (b"  $ echo ok\n  ok\n", ["--verb"]),
     "ambiguous-option": (b"  $ true\n", ["--ver"]),
     "unexpected-option-value": (b"  $ true\n", ["--quiet=foo"]),
+    "help-before-unknown": (b"", ["--help", "--unknown"]),
+    "short-help-before-unknown": (b"", ["-hz"]),
     "negative-indent": (b"$ echo ok\nok\n", ["--indent=-1"]),
     "hex-indent": (b"    $ echo ok\n    ok\n", ["--indent=0x4"]),
     "carriage-return": (b"  $ printf 'a\\rb\\n'\n", []),

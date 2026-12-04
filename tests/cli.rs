@@ -268,3 +268,86 @@ fn rejects_malformed_config_without_running_tests() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+#[test]
+fn parses_non_utf8_arguments_and_hash_words() {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let name = OsString::from_vec(b"non-utf8-\xff.t".to_vec());
+    for path in [
+        OsString::from("case.t"),
+        OsString::from("#tag"),
+        name.clone(),
+    ] {
+        fs::write(dir.path().join(path), b"  $ true\n").unwrap();
+    }
+    let mut cram_env = OsString::from("'");
+    cram_env.push(&name);
+    cram_env.push("' #tag");
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env_remove("CRAMRC")
+        .env("CRAM", cram_env)
+        .arg("case.t")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"...\n# Ran 3 tests, 0 skipped, 0 failed.\n");
+
+    let shell_option = OsString::from_vec(b"--shell=missing-\xff".to_vec());
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env_remove("CRAM")
+        .env_remove("CRAMRC")
+        .args([shell_option, OsString::from("case.t")])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stderr, b"shell not found: missing-\xff\n");
+
+    let shell = dir.path().join("shell-wrapper");
+    fs::write(
+        &shell,
+        b"#!/bin/sh\nprintf '%s' \"$1\" > \"$TESTDIR/shell-arg\"\nexec /bin/sh -\n",
+    )
+    .unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    let shell_arg = OsString::from_vec(b"--shell-opts=arg-\xff".to_vec());
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env_remove("CRAM")
+        .env_remove("CRAMRC")
+        .arg("--shell")
+        .arg(shell)
+        .arg(shell_arg)
+        .arg("case.t")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(dir.path().join("shell-arg")).unwrap(), b"arg-\xff");
+
+    let report_name = OsString::from_vec(b"report-\xff.xml".to_vec());
+    let mut report_option = OsString::from("--xunit-file=");
+    report_option.push(&report_name);
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env_remove("CRAM")
+        .env_remove("CRAMRC")
+        .args([report_option, OsString::from("case.t")])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(dir.path().join(report_name).is_file());
+}

@@ -2,12 +2,13 @@
 
 mod config;
 mod report;
+mod words;
 
 use cram::runner::{discover, Options, Runner, Status};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -27,7 +28,7 @@ struct Cli {
     keep: bool,
     preserve: bool,
     shell: Option<OsString>,
-    shell_opts: Option<String>,
+    shell_opts: Option<OsString>,
     indent: Option<usize>,
     paths: Vec<PathBuf>,
     help: bool,
@@ -119,43 +120,36 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
     options.shell = defaults.get("shell").map(OsString::from);
     let mut all_args: Vec<OsString> = args.collect();
     if let Some(value) = std::env::var_os("CRAM") {
-        let value = value
-            .to_str()
-            .ok_or_else(|| "CRAM must be valid UTF-8".to_owned())?;
-        all_args.extend(
-            shell_words::split(value)
-                .map_err(|err| format!("invalid CRAM: {err}"))?
-                .into_iter()
-                .map(OsString::from),
-        );
+        all_args.extend(words::split(&value).map_err(|err| format!("invalid CRAM: {err}"))?);
     }
     let mut args = all_args.into_iter().peekable();
     let mut positional = false;
     while let Some(arg) = args.next() {
-        let Some(s) = arg.to_str() else {
-            options.paths.push(arg.into());
-            continue;
-        };
-        if positional || !s.starts_with('-') || s == "-" {
+        let bytes = arg.as_bytes();
+        if positional || !bytes.starts_with(b"-") || bytes == b"-" {
             options.paths.push(arg.into());
             continue;
         }
-        if s == "--" {
+        if bytes == b"--" {
             positional = true;
             continue;
         }
-        if let Some(long) = s.strip_prefix("--") {
-            let (name, inline) = match long.split_once('=') {
-                Some((a, b)) => (a, Some(b)),
-                None => (long, None),
-            };
+        if let Some(long) = bytes.strip_prefix(b"--") {
+            let equals = long.iter().position(|b| *b == b'=');
+            let name = &long[..equals.unwrap_or(long.len())];
+            let name = std::str::from_utf8(name)
+                .map_err(|_| format!("no such option: --{}", String::from_utf8_lossy(name)))?;
+            let inline = equals.map(|index| OsString::from_vec(long[index + 1..].to_vec()));
             let name = long_option(name)?;
             if inline.is_some() && !matches!(name, "shell" | "shell-opts" | "indent" | "xunit-file")
             {
                 return Err(format!("--{name} option does not take a value"));
             }
             match name {
-                "help" if inline.is_none() => options.help = true,
+                "help" if inline.is_none() => {
+                    options.help = true;
+                    return Ok(options);
+                }
                 "version" if inline.is_none() => options.version = true,
                 "quiet" if inline.is_none() => options.quiet = true,
                 "verbose" if inline.is_none() => options.verbose = true,
@@ -167,7 +161,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                 "keep-tmpdir" if inline.is_none() => options.keep = true,
                 "shell" | "shell-opts" | "indent" | "xunit-file" => {
                     let value = match inline {
-                        Some(v) => OsString::from(v),
+                        Some(v) => v,
                         None => args
                             .next()
                             .ok_or_else(|| format!("option --{name} requires an argument"))?,
@@ -175,25 +169,24 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                     match name {
                         "shell" => options.shell = Some(value),
                         "xunit-file" => options.xunit = Some(value),
-                        "shell-opts" => {
-                            options.shell_opts = Some(
-                                value
-                                    .into_string()
-                                    .map_err(|_| "invalid --shell-opts".to_owned())?,
-                            )
-                        }
+                        "shell-opts" => options.shell_opts = Some(value),
                         "indent" => {
                             options.indent = Some(indent(&value.to_string_lossy())?);
                         }
                         _ => unreachable!(),
                     }
                 }
-                _ => return Err(format!("no such option: --{long}")),
+                _ => return Err(format!("no such option: --{name}")),
             }
         } else {
-            for flag in s[1..].chars() {
+            let flags = std::str::from_utf8(&bytes[1..])
+                .map_err(|_| format!("no such option: {}", arg.to_string_lossy()))?;
+            for flag in flags.chars() {
                 match flag {
-                    'h' => options.help = true,
+                    'h' => {
+                        options.help = true;
+                        return Ok(options);
+                    }
                     'V' => options.version = true,
                     'q' => options.quiet = true,
                     'v' => options.verbose = true,
@@ -342,8 +335,8 @@ fn run() -> io::Result<u8> {
     }
     let paths = discover(&cli.paths)?;
     let shell_args = match &cli.shell_opts {
-        Some(s) => match shell_words::split(s) {
-            Ok(args) => args.into_iter().map(OsString::from).collect(),
+        Some(s) => match words::split(s) {
+            Ok(args) => args,
             Err(e) => {
                 eprintln!("{e}");
                 return Ok(2);
