@@ -2,7 +2,9 @@
 name = "cram-rs"
 version = "0.1.0"
 edition = "2021"
+description = "Functional testing for command-line applications"
 license = "GPL-2.0-or-later"
+repository = "https://github.com/glandium/cram"
 publish = false
 
 [features]

@@ -267,7 +267,7 @@ fn run() -> io::Result<u8> {
         return Ok(0);
     }
     if cli.version {
-        print!("Cram CLI testing framework (version 0.8)\n\nCopyright (C) 2010-2021 Brodie Rao <brodie@bitheap.org> and others\nThis is free software; see the source for copying conditions. There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n");
+        print!("Cram CLI testing framework (version {})\n\nCopyright (C) 2010-2021 Brodie Rao <brodie@bitheap.org> and others\nThis is free software; see the source for copying conditions. There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n", env!("CARGO_PKG_VERSION"));
         return Ok(0);
     }
     for (bad, message) in [

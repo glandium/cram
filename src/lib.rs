@@ -1,6 +1,4 @@
-//! Building blocks for a Unix implementation of Cram.
-//!
-//! The Python implementation remains the CLI until the Rust runner is ready.
+//! Building blocks for Cram's Unix command-line test runner.
 
 pub mod transcript;
 

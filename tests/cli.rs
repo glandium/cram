@@ -432,3 +432,20 @@ fn runs_all_transcript_fixtures_with_python_available() {
         assert!(String::from_utf8_lossy(&output.stdout).contains("tests/doctest.t: passed\n"));
     }
 }
+
+#[test]
+fn version_matches_cargo_package() {
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .env_remove("CRAM")
+        .env_remove("CRAMRC")
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8(output.stdout)
+        .unwrap()
+        .starts_with(&format!(
+            "Cram CLI testing framework (version {})\n",
+            env!("CARGO_PKG_VERSION")
+        )));
+}
