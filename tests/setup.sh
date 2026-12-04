@@ -8,7 +8,10 @@
 # from Python.
 [ -n "$PYTHON" ] || PYTHON="`which python3`"
 [ -n "$PYTHONPATH" ] || PYTHONPATH="$TESTDIR/.." && export PYTHONPATH
-if [ -n "$COVERAGE" ]; then
+if [ -n "$CRAM_EXEC" ]; then
+  alias cram='"$CRAM_EXEC" --shell="$TESTSHELL"'
+  alias doctest="$PYTHON $TESTDIR/run-doctests.py"
+elif [ -n "$COVERAGE" ]; then
   if [ -z "$COVERAGE_FILE" ]; then
     COVERAGE_FILE="$TESTDIR/../.coverage"
     export COVERAGE_FILE
