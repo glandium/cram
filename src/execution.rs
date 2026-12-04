@@ -125,6 +125,45 @@ pub fn run(input: &[u8], indent: usize, shell: &Shell<'_>) -> io::Result<Outcome
     })
 }
 
+/// Execute only transcript commands, inheriting the terminal streams.
+pub fn run_debug(input: &[u8], indent: usize, shell: &Shell<'_>) -> io::Result<()> {
+    let mut script = Vec::new();
+    for line in parse(input, indent) {
+        if matches!(line.kind, LineKind::Command | LineKind::Continuation) {
+            script.extend_from_slice(&line.bytes[indent + 2..]);
+            if !line.bytes.ends_with(b"\n") {
+                script.push(b'\n');
+            }
+        }
+    }
+    let mut command = Command::new(shell.executable);
+    command
+        .args(shell.args)
+        .arg("-")
+        .current_dir(shell.cwd)
+        .envs(shell.env.iter().cloned())
+        .env("TESTSHELL", shell.executable)
+        .stdin(Stdio::piped());
+    // Restore the shell's usual handling of broken pipes.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::signal(libc::SIGPIPE, libc::SIG_DFL) == libc::SIG_ERR {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    let written = child.stdin.take().unwrap().write_all(&script);
+    child.wait()?;
+    if let Err(err) = written {
+        if err.kind() != io::ErrorKind::BrokenPipe {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
 fn reconstruct(
     output: &[u8],
     marker: &[u8],

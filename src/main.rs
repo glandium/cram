@@ -12,13 +12,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const USAGE: &str = "Usage: cram [OPTIONS] TESTS...\n";
-const HELP: &str = "Usage: cram [OPTIONS] TESTS...\n\nOptions:\n  -h, --help          show this help message and exit\n  -V, --version       show version information and exit\n  -q, --quiet         don't print diffs\n  -v, --verbose       show filenames and test status\n  -i, --interactive   interactively merge changed test output\n  -y, --yes           answer yes to all questions\n  -n, --no            answer no to all questions\n  -E, --preserve-env  don't reset common environment variables\n  --keep-tmpdir       keep temporary directories\n  --shell=PATH        shell to use for running tests (default: /bin/sh)\n  --shell-opts=OPTS   arguments to invoke shell with\n  --indent=NUM        number of spaces to use for indentation (default: 2)\n";
+const HELP: &str = "Usage: cram [OPTIONS] TESTS...\n\nOptions:\n  -h, --help          show this help message and exit\n  -V, --version       show version information and exit\n  -q, --quiet         don't print diffs\n  -v, --verbose       show filenames and test status\n  -i, --interactive   interactively merge changed test output\n  -d, --debug         write script output directly to the terminal\n  -y, --yes           answer yes to all questions\n  -n, --no            answer no to all questions\n  -E, --preserve-env  don't reset common environment variables\n  --keep-tmpdir       keep temporary directories\n  --shell=PATH        shell to use for running tests (default: /bin/sh)\n  --shell-opts=OPTS   arguments to invoke shell with\n  --indent=NUM        number of spaces to use for indentation (default: 2)\n";
 
 #[derive(Default)]
 struct Cli {
     quiet: bool,
     verbose: bool,
     interactive: bool,
+    debug: bool,
+    xunit: Option<OsString>,
     yes: bool,
     no: bool,
     keep: bool,
@@ -38,6 +40,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
         ("quiet", &mut options.quiet),
         ("verbose", &mut options.verbose),
         ("interactive", &mut options.interactive),
+        ("debug", &mut options.debug),
         ("yes", &mut options.yes),
         ("no", &mut options.no),
     ] {
@@ -84,11 +87,12 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                 "quiet" if inline.is_none() => options.quiet = true,
                 "verbose" if inline.is_none() => options.verbose = true,
                 "interactive" if inline.is_none() => options.interactive = true,
+                "debug" if inline.is_none() => options.debug = true,
                 "yes" if inline.is_none() => options.yes = true,
                 "no" if inline.is_none() => options.no = true,
                 "preserve-env" if inline.is_none() => options.preserve = true,
                 "keep-tmpdir" if inline.is_none() => options.keep = true,
-                "shell" | "shell-opts" | "indent" => {
+                "shell" | "shell-opts" | "indent" | "xunit-file" => {
                     let value = match inline {
                         Some(v) => OsString::from(v),
                         None => args
@@ -97,6 +101,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                     };
                     match name {
                         "shell" => options.shell = Some(value),
+                        "xunit-file" => options.xunit = Some(value),
                         "shell-opts" => {
                             options.shell_opts = Some(
                                 value
@@ -126,6 +131,7 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
                     'q' => options.quiet = true,
                     'v' => options.verbose = true,
                     'i' => options.interactive = true,
+                    'd' => options.debug = true,
                     'y' => options.yes = true,
                     'n' => options.no = true,
                     'E' => options.preserve = true,
@@ -217,11 +223,31 @@ fn run() -> io::Result<u8> {
             cli.quiet && cli.interactive,
             "options --quiet and --interactive are mutually exclusive",
         ),
+        (
+            cli.debug && cli.quiet,
+            "options --debug and --quiet are mutually exclusive",
+        ),
+        (
+            cli.debug && cli.interactive,
+            "options --debug and --interactive are mutually exclusive",
+        ),
+        (
+            cli.debug && cli.verbose,
+            "options --debug and --verbose are mutually exclusive",
+        ),
+        (
+            cli.debug && cli.xunit.is_some(),
+            "options --debug and --xunit-file are mutually exclusive",
+        ),
     ] {
         if bad {
             eprintln!("{message}");
             return Ok(2);
         }
+    }
+    if cli.xunit.is_some() {
+        eprintln!("cram: --xunit-file is not implemented yet");
+        return Ok(2);
     }
     let shell_name = cli.shell.as_deref().unwrap_or(OsStr::new("/bin/sh"));
     let Some(shell) = which(shell_name) else {
@@ -268,17 +294,21 @@ fn run() -> io::Result<u8> {
         shell_args,
         indent: cli.indent.unwrap_or(2),
         preserve_env: cli.preserve,
+        debug: cli.debug,
     })?;
     let mut skipped = 0;
     let mut failed = 0;
     for path in &paths {
-        if cli.verbose {
+        if cli.verbose && !cli.debug {
             let mut out = io::stdout().lock();
             out.write_all(path.as_os_str().as_bytes())?;
             out.write_all(b": ")?;
             out.flush()?;
         }
         let result = runner.run(path)?;
+        if cli.debug {
+            continue;
+        }
         let (symbol, description) = match result.status {
             Status::Empty => {
                 skipped += 1;
@@ -336,7 +366,7 @@ fn run() -> io::Result<u8> {
             }
         }
     }
-    if !paths.is_empty() {
+    if !paths.is_empty() && !cli.debug {
         if !cli.verbose {
             println!();
         }
@@ -346,7 +376,7 @@ fn run() -> io::Result<u8> {
             skipped,
             failed
         );
-    } else {
+    } else if paths.is_empty() {
         eprintln!("no tests found");
     }
     if cli.keep {

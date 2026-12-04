@@ -14,6 +14,7 @@ pub struct Options {
     pub shell_args: Vec<OsString>,
     pub indent: usize,
     pub preserve_env: bool,
+    pub debug: bool,
 }
 
 impl Default for Options {
@@ -23,6 +24,7 @@ impl Default for Options {
             shell_args: Vec::new(),
             indent: 2,
             preserve_env: false,
+            debug: false,
         }
     }
 }
@@ -129,6 +131,15 @@ impl Runner {
             cwd: &workdir,
             env: &env,
         };
+        if self.options.debug {
+            execution::run_debug(&input, self.options.indent, &shell)?;
+            return Ok(TestResult {
+                path: path.to_owned(),
+                status: Status::Passed,
+                actual: None,
+                diff: Vec::new(),
+            });
+        }
         let outcome = execution::run(&input, self.options.indent, &shell)?;
         let (status, diff) = match &outcome.actual {
             None => (Status::Skipped, Vec::new()),
