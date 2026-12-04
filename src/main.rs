@@ -108,6 +108,14 @@ fn parse_args(args: impl Iterator<Item = OsString>) -> Result<Cli, String> {
             *target = config::boolean(key, value)?;
         }
     }
+    // Python validates these hyphenated settings but does not apply them to
+    // the corresponding underscore-named destinations. Preserve that behavior
+    // until the CLI's configuration contract is intentionally changed.
+    for key in ["preserve-env", "keep-tmpdir"] {
+        if let Some(value) = defaults.get(key) {
+            config::boolean(key, value)?;
+        }
+    }
     options.shell = defaults.get("shell").map(OsString::from);
     let mut all_args: Vec<OsString> = args.collect();
     if let Some(value) = std::env::var_os("CRAM") {

@@ -168,3 +168,34 @@ fn config_path_preserves_non_utf8_bytes_and_expands_variables() {
         );
     }
 }
+
+#[test]
+fn ignores_unreadable_config_paths_and_validates_config_booleans() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
+    let command = |config: &std::ffi::OsStr| {
+        Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAM")
+            .env("CRAMRC", config)
+            .arg("case.t")
+            .output()
+            .unwrap()
+    };
+    // A directory cannot be read as an INI file and is ignored by the oracle.
+    let output = command(std::ffi::OsStr::new("."));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
+    for key in ["preserve-env", "keep-tmpdir"] {
+        fs::write(dir.path().join("config"), format!("[cram]\n{key}=maybe\n")).unwrap();
+        let output = command(std::ffi::OsStr::new("config"));
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr)
+            .contains(&format!("--{key}: invalid boolean value: 'maybe'")));
+    }
+}

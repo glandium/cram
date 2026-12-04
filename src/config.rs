@@ -10,7 +10,9 @@ pub fn read() -> Result<HashMap<String, String>, String> {
     let path = expand(&raw);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        // ConfigParser.read ignores filesystem errors when opening or reading
+        // a configuration file, but does not suppress decoding errors.
+        Err(err) if err.kind() != std::io::ErrorKind::InvalidData => return Ok(HashMap::new()),
         Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
     };
     let mut section = String::new();

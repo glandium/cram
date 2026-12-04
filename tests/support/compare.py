@@ -35,6 +35,8 @@ CONFIG_CASES = {
     "config-multiline": b"[cram]\nverbose =\n    true\n",
     "config-defaults": b"[DEFAULT]\nverbose = true\n[cram]\nindent = 2\n",
     "config-comments": b"[cram] # section\nverbose: yes\n",
+    "config-invalid-preserve-env": b"[cram]\npreserve-env = maybe\n",
+    "config-invalid-keep-tmpdir": b"[cram]\nkeep-tmpdir = maybe\n",
 }
 
 
