@@ -2,6 +2,24 @@
 
 use std::process::Command;
 
+// Some Unix filesystems, including APFS, reject filenames containing invalid
+// UTF-8. Arguments and environment variables can still contain those bytes.
+fn supports_non_utf8_names(dir: &std::path::Path) -> bool {
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = dir.join(OsStr::from_bytes(b"filename-probe-\xff"));
+    match fs::write(&path, b"") {
+        Ok(()) => {
+            fs::remove_file(path).unwrap();
+            true
+        }
+        Err(error) if matches!(error.raw_os_error(), Some(libc::EILSEQ | libc::EINVAL)) => false,
+        Err(error) => panic!("could not probe filename support: {error}"),
+    }
+}
+
 #[cfg(feature = "python-oracle")]
 #[test]
 fn compares_cli_with_python() {
@@ -137,36 +155,54 @@ fn config_path_preserves_non_utf8_bytes_and_expands_variables() {
     use std::os::unix::ffi::OsStringExt;
 
     let dir = tempfile::tempdir().unwrap();
-    let config = OsString::from_vec(b"config-\xff".to_vec());
-    fs::write(dir.path().join(&config), b"[cram]\nverbose = true\n").unwrap();
-    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
-    let mut home_config = OsString::from("~/");
-    home_config.push(&config);
-    for config_path in [
-        config.clone(),
-        OsString::from("${CONFIG_PATH}"),
-        OsString::from("${INDIRECT}"),
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
-            .current_dir(dir.path())
-            .env_remove("CRAM")
-            .env("CRAMRC", config_path)
-            .env("CONFIG_PATH", &config)
-            .env("INDIRECT", &home_config)
-            .env("HOME", dir.path())
-            .arg("case.t")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            output.stdout,
-            b"case.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
-        );
+    let mut configs = vec![OsString::from("config-é")];
+    if supports_non_utf8_names(dir.path()) {
+        configs.push(OsString::from_vec(b"config-\xff".to_vec()));
     }
+    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
+    for config in configs {
+        fs::write(dir.path().join(&config), b"[cram]\nverbose = true\n").unwrap();
+        let mut home_config = OsString::from("~/");
+        home_config.push(&config);
+        for config_path in [
+            config.clone(),
+            OsString::from("${CONFIG_PATH}"),
+            OsString::from("${INDIRECT}"),
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+                .current_dir(dir.path())
+                .env_remove("CRAM")
+                .env("CRAMRC", config_path)
+                .env("CONFIG_PATH", &config)
+                .env("INDIRECT", &home_config)
+                .env("HOME", dir.path())
+                .arg("case.t")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                output.stdout,
+                b"case.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+            );
+        }
+    }
+
+    // Even on filesystems that reject this name, CRAMRC must retain its bytes
+    // instead of silently falling back to the existing default configuration.
+    fs::write(dir.path().join(".cramrc"), b"[cram]\nverbose = true\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env_remove("CRAM")
+        .env("CRAMRC", OsString::from_vec(b"missing-\xff".to_vec()))
+        .arg("case.t")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
 }
 
 #[test]
@@ -277,30 +313,43 @@ fn parses_non_utf8_arguments_and_hash_words() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
-    let name = OsString::from_vec(b"non-utf8-\xff.t".to_vec());
-    for path in [
-        OsString::from("case.t"),
-        OsString::from("#tag"),
-        name.clone(),
-    ] {
+    let supports_non_utf8 = supports_non_utf8_names(dir.path());
+    for path in ["case.t", "#tag"] {
         fs::write(dir.path().join(path), b"  $ true\n").unwrap();
     }
-    let mut cram_env = OsString::from("'");
-    cram_env.push(&name);
-    cram_env.push("' #tag");
+    let mut names = vec![OsString::from("unicode-é.t")];
+    if supports_non_utf8 {
+        names.push(OsString::from_vec(b"non-utf8-\xff.t".to_vec()));
+    }
+    for name in names {
+        fs::write(dir.path().join(&name), b"  $ true\n").unwrap();
+        let mut cram_env = OsString::from("'");
+        cram_env.push(&name);
+        cram_env.push("' #tag");
+        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAMRC")
+            .env("CRAM", cram_env)
+            .arg("case.t")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, b"...\n# Ran 3 tests, 0 skipped, 0 failed.\n");
+    }
+
     let output = Command::new(env!("CARGO_BIN_EXE_cram"))
         .current_dir(dir.path())
         .env_remove("CRAMRC")
-        .env("CRAM", cram_env)
+        .env("CRAM", OsString::from_vec(b"missing-\xff.t".to_vec()))
         .arg("case.t")
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, b"...\n# Ran 3 tests, 0 skipped, 0 failed.\n");
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stderr, b"no such file: missing-\xff.t\n");
 
     let shell_option = OsString::from_vec(b"--shell=missing-\xff".to_vec());
     let output = Command::new(env!("CARGO_BIN_EXE_cram"))
@@ -338,18 +387,23 @@ fn parses_non_utf8_arguments_and_hash_words() {
     );
     assert_eq!(fs::read(dir.path().join("shell-arg")).unwrap(), b"arg-\xff");
 
-    let report_name = OsString::from_vec(b"report-\xff.xml".to_vec());
-    let mut report_option = OsString::from("--xunit-file=");
-    report_option.push(&report_name);
-    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
-        .current_dir(dir.path())
-        .env_remove("CRAM")
-        .env_remove("CRAMRC")
-        .args([report_option, OsString::from("case.t")])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    assert!(dir.path().join(report_name).is_file());
+    let mut reports = vec![OsString::from("report-é.xml")];
+    if supports_non_utf8 {
+        reports.push(OsString::from_vec(b"report-\xff.xml".to_vec()));
+    }
+    for report_name in reports {
+        let mut report_option = OsString::from("--xunit-file=");
+        report_option.push(&report_name);
+        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAM")
+            .env_remove("CRAMRC")
+            .args([report_option, OsString::from("case.t")])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(dir.path().join(report_name).is_file());
+    }
 }
 
 #[cfg(feature = "python-oracle")]

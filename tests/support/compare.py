@@ -6,6 +6,7 @@ The candidate is one executable path; fixtures run in isolated directories.
 """
 
 import argparse
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -46,6 +47,18 @@ CONFIG_CASES = {
 }
 
 
+def supports_non_utf8_names(directory):
+    path = directory / os.fsdecode(b"filename-probe-\xff")
+    try:
+        path.touch(exist_ok=False)
+    except OSError as error:
+        if error.errno in (errno.EILSEQ, errno.EINVAL):
+            return False
+        raise
+    path.unlink()
+    return True
+
+
 def run(command, fixture, options, directory, config=None, filename="case.t"):
     path = directory / filename
     path.write_bytes(fixture)
@@ -78,8 +91,11 @@ def main():
         cases.append(("non-utf8-shell", b"  $ true\n",
                       ["--shell", os.fsdecode(b"missing-\xff")],
                       None, "case.t"))
-        cases.append(("non-utf8-filename", b"  $ echo ok\n  ok\n", ["-v"],
-                      None, os.fsdecode(b"non-utf8-\xff.t")))
+        if supports_non_utf8_names(Path(tmp)):
+            cases.append(("non-utf8-filename", b"  $ echo ok\n  ok\n", ["-v"],
+                          None, os.fsdecode(b"non-utf8-\xff.t")))
+        else:
+            print("non-utf8-filename: skipped (filesystem rejects the name)")
         for name, fixture, options, config, filename in cases:
             base = Path(tmp) / name
             expected_dir, actual_dir = base / "python", base / "candidate"
