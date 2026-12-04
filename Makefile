@@ -1,38 +1,33 @@
-COVERAGE=coverage
-PREFIX=/usr/local
-export PREFIX
-PYTHON=python3
+CARGO ?= cargo
+CARGO_TARGET_DIR ?= target
+PREFIX ?= /usr/local
+DESTDIR ?=
+export CARGO_TARGET_DIR
 
 all: build
 
 build:
-	$(PYTHON) setup.py build
+	$(CARGO) build --release --locked
 
 check: test
 
-clean:
-	-$(PYTHON) setup.py clean --all
-	find . -not \( -path '*/.hg/*' -o -path '*/.git/*' \) \
-		\( -name '*.py[cdo]' -o -name '*.err' -o \
-		-name '*,cover' -o -name __pycache__ \) -prune \
-		-exec rm -rf '{}' ';'
-	rm -rf dist build htmlcov
-	rm -f MANIFEST .coverage cram.xml
-
-dist:
-	TAR_OPTIONS="--owner=root --group=root --mode=u+w,go-w,a+rX-s" \
-		$(PYTHON) setup.py -q sdist
-
-install: build
-	$(PYTHON) setup.py install --prefix="$(PREFIX)" --force
-
 quicktest:
-	PYTHON=$(PYTHON) PYTHONPATH=`pwd` scripts/cram $(TESTOPTS) tests
+	$(CARGO) test --locked --test standalone
 
 test:
-	$(COVERAGE) erase
-	COVERAGE=$(COVERAGE) PYTHON=$(PYTHON) PYTHONPATH=`pwd` scripts/cram \
-		$(TESTOPTS) tests
-	$(COVERAGE) report --fail-under=100
+	$(CARGO) test --locked
 
-.PHONY: all build check clean install dist quicktest test
+test-oracle:
+	$(CARGO) test --locked --features python-oracle
+
+install: build
+	install -d "$(DESTDIR)$(PREFIX)/bin"
+	install -m 755 "$(CARGO_TARGET_DIR)/release/cram" "$(DESTDIR)$(PREFIX)/bin/cram"
+
+dist:
+	$(CARGO) package --locked
+
+clean:
+	$(CARGO) clean
+
+.PHONY: all build check quicktest test test-oracle install dist clean

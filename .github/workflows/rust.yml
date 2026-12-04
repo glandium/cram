@@ -20,6 +20,13 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked --features python-oracle
       - run: cargo build --locked
+      - name: Verify Makefile installation
+        shell: bash
+        run: |
+          stage="$RUNNER_TEMP/cram-install"
+          make install DESTDIR="$stage" PREFIX=/usr
+          "$stage/usr/bin/cram" --version
+      - run: make dist
 
   python-baseline:
     strategy:
