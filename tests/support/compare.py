@@ -33,7 +33,10 @@ CASES = {
 
 CONFIG_CASES = {
     "config-multiline": b"[cram]\nverbose =\n    true\n",
+    "config-multiline-blank": b"[cram]\nverbose =\n\n    true\n",
+    "config-trailing-blank": b"[cram]\nverbose = true\n\nquiet = false\n",
     "config-defaults": b"[DEFAULT]\nverbose = true\n[cram]\nindent = 2\n",
+    "config-repeated-default": b"[DEFAULT]\nverbose = true\n[DEFAULT]\nindent = 2\n[cram]\n",
     "config-comments": b"[cram] # section\nverbose: yes\n",
     "config-invalid-preserve-env": b"[cram]\npreserve-env = maybe\n",
     "config-invalid-keep-tmpdir": b"[cram]\nkeep-tmpdir = maybe\n",

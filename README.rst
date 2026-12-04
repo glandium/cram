@@ -25,7 +25,8 @@ shell, and interactive acceptance (``-i``) also requires ``patch``. The
 existing Python implementation and its installation instructions remain
 below during the rewrite. The Rust executable is not yet a compatibility
 release: its configuration parser covers the common ``[cram]`` settings,
-but does not yet implement every Python ConfigParser behavior. Its ``(re)``
+but does not yet implement every Python ConfigParser behavior, and errors
+for malformed files use Rust diagnostics rather than Python tracebacks. Its ``(re)``
 patterns use Rust's byte-oriented regex syntax, which does not support
 lookaround or backreferences and differs from Python in some other details.
 

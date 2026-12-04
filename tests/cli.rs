@@ -235,3 +235,36 @@ fn expands_named_users_and_missing_home_from_passwd() {
         );
     }
 }
+
+#[test]
+fn rejects_malformed_config_without_running_tests() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("case.t"),
+        b"  $ echo ran > \"$TESTDIR/marker\"\n",
+    )
+    .unwrap();
+    for config in [
+        "[cram]\nverbose = no\nVERBOSE = yes\n",
+        "[cram]\nverbose = no\n[cram]\nquiet = yes\n",
+        "[other]\nx = 1\nX = 2\n[cram]\n",
+        "[DEFAULT]\nx = 1\n[DEFAULT]\nx = 2\n[cram]\n",
+        "[cram]\n= value\n",
+    ] {
+        fs::write(dir.path().join(".cramrc"), config).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAM")
+            .env_remove("CRAMRC")
+            .arg("case.t")
+            .output()
+            .unwrap();
+        assert!(
+            !output.status.success(),
+            "accepted invalid config: {config:?}"
+        );
+        assert!(!dir.path().join("marker").exists());
+        assert!(!output.stderr.is_empty());
+    }
+}

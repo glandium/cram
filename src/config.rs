@@ -1,6 +1,6 @@
 //! Read the small set of CLI defaults supplied by a Cram configuration file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
@@ -20,9 +20,24 @@ pub fn read() -> Result<HashMap<String, String>, String> {
     let mut defaults: HashMap<String, String> = HashMap::new();
     let mut values: HashMap<String, String> = HashMap::new();
     let mut previous: Option<(String, usize)> = None;
+    let mut seen_sections = HashSet::new();
+    let mut seen_options = HashSet::new();
     for (number, raw_line) in text.lines().enumerate() {
         let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        if line.is_empty() {
+            if let Some((key, _)) = &previous {
+                let target = match section.as_str() {
+                    "DEFAULT" => Some(&mut defaults),
+                    "cram" => Some(&mut values),
+                    _ => None,
+                };
+                if let Some(value) = target.and_then(|map| map.get_mut(key)) {
+                    value.push('\n');
+                }
+            }
+            continue;
+        }
+        if line.starts_with('#') || line.starts_with(';') {
             continue;
         }
         let indentation = raw_line.len() - raw_line.trim_start().len();
@@ -43,6 +58,15 @@ pub fn read() -> Result<HashMap<String, String>, String> {
         if let Some(rest) = line.strip_prefix('[') {
             if let Some((name, _)) = rest.split_once(']') {
                 section = name.to_owned();
+                if section.is_empty() {
+                    return Err(format!("invalid configuration at line {}", number + 1));
+                }
+                if section != "DEFAULT" && !seen_sections.insert(section.clone()) {
+                    return Err(format!(
+                        "duplicate configuration section '{section}' at line {}",
+                        number + 1
+                    ));
+                }
                 has_cram |= section == "cram";
                 previous = None;
                 continue;
@@ -57,7 +81,16 @@ pub fn read() -> Result<HashMap<String, String>, String> {
                 number + 1
             ));
         }
-        let key = key.trim().to_ascii_lowercase();
+        let key = key.trim().to_lowercase();
+        if key.is_empty() {
+            return Err(format!("invalid configuration at line {}", number + 1));
+        }
+        if !seen_options.insert((section.clone(), key.clone())) {
+            return Err(format!(
+                "duplicate configuration option '{key}' in section '{section}' at line {}",
+                number + 1
+            ));
+        }
         previous = Some((key.clone(), indentation));
         let target = match section.as_str() {
             "DEFAULT" => &mut defaults,
@@ -70,6 +103,9 @@ pub fn read() -> Result<HashMap<String, String>, String> {
         return Ok(HashMap::new());
     }
     defaults.extend(values);
+    for value in defaults.values_mut() {
+        value.truncate(value.trim_end().len());
+    }
     Ok(defaults)
 }
 
