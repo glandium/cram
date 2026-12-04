@@ -120,6 +120,12 @@ To change what configuration file Cram loads, you can set the
 ``CRAMRC`` environment variable. You can also specify command line
 options in the ``CRAM`` environment variable.
 
+Configuration option names accept either hyphens or underscores, so
+``keep-tmpdir`` and ``keep_tmpdir`` are equivalent. Specifying both forms
+of the same option in one section is an error. Values in ``[cram]`` override
+``[DEFAULT]`` values, and command-line options override configuration
+defaults. Options in ``CRAM`` are appended to the command-line arguments.
+
 Note that the following environment variables are reset before tests
 are run:
 

@@ -449,3 +449,96 @@ fn version_matches_cargo_package() {
             env!("CARGO_PKG_VERSION")
         )));
 }
+
+#[test]
+fn config_options_accept_hyphens_and_underscores() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    for separator in ['-', '_'] {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = dir.path().join("shell-wrapper");
+        fs::write(
+            &shell,
+            b"#!/bin/sh\nprintf '%s' \"$1\" > \"$TESTDIR/shell-arg\"\nexec /bin/sh -\n",
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(
+            dir.path().join("case.t"),
+            b"  $ echo \"$TZ\"\n  custom-zone\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join(".cramrc"), format!(
+            "[cram]\npreserve{separator}env = true\nkeep{separator}tmpdir = true\nshell{separator}opts = configured\nxunit{separator}file = configured.xml\nshell = {}\n", shell.display()
+        )).unwrap();
+        let run = |extra: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_cram"))
+                .current_dir(dir.path())
+                .env_remove("CRAM")
+                .env_remove("CRAMRC")
+                .env("TZ", "custom-zone")
+                .env("TMPDIR", dir.path())
+                .args(extra)
+                .arg("case.t")
+                .output()
+                .unwrap()
+        };
+        let output = run(&[]);
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("# Kept temporary directory:"));
+        assert_eq!(
+            fs::read(dir.path().join("shell-arg")).unwrap(),
+            b"configured"
+        );
+        assert!(dir.path().join("configured.xml").is_file());
+
+        let output = run(&["--shell-opts=explicit", "--xunit-file=explicit.xml"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::read(dir.path().join("shell-arg")).unwrap(), b"explicit");
+        assert!(dir.path().join("explicit.xml").is_file());
+    }
+}
+
+#[test]
+fn config_aliases_share_duplicate_and_default_rules() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAM")
+            .env_remove("CRAMRC")
+            .env("TMPDIR", dir.path())
+            .arg("case.t")
+            .output()
+            .unwrap()
+    };
+    fs::write(
+        dir.path().join(".cramrc"),
+        b"[cram]\nkeep-tmpdir=true\nkeep_tmpdir=false\n",
+    )
+    .unwrap();
+    let output = run();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("duplicate configuration option 'keep-tmpdir'"));
+    fs::write(
+        dir.path().join(".cramrc"),
+        b"[DEFAULT]\nkeep_tmpdir=true\n[cram]\nkeep-tmpdir=false\n",
+    )
+    .unwrap();
+    let output = run();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
+}

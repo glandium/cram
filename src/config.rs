@@ -81,7 +81,8 @@ pub fn read() -> Result<HashMap<String, String>, String> {
                 number + 1
             ));
         }
-        let key = key.trim().to_lowercase();
+        // Hyphens and underscores are interchangeable in option names.
+        let key = key.trim().to_lowercase().replace('_', "-");
         if key.is_empty() {
             return Err(format!("invalid configuration at line {}", number + 1));
         }
