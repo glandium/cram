@@ -102,3 +102,28 @@ assert b.find('skipped') is not None
         String::from_utf8_lossy(&check.stderr)
     );
 }
+
+#[test]
+fn runs_without_python_on_path() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("case.t"),
+        b"  $ echo standalone\n  standalone\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .env_remove("CRAM")
+        .env_remove("CRAMRC")
+        .arg("case.t")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
+}

@@ -7,6 +7,42 @@ Cram tests look like snippets of interactive shell sessions. Cram runs
 each command and compares the command output in the test with the
 command's actual output.
 
+Rust implementation
+-------------------
+
+This repository contains an in-progress Rust rewrite of the Cram command
+line program for Unix. To build and run it from a checkout::
+
+    cargo build --release
+    ./target/release/cram path/to/tests
+
+To install it locally with Cargo::
+
+    cargo install --path . --locked
+
+The Rust executable does not require Python at runtime. It requires a Unix
+shell, and interactive acceptance (``-i``) also requires ``patch``. The
+existing Python implementation and its installation instructions remain
+below during the rewrite. The Rust executable is not yet a compatibility
+release: its configuration parser covers the common ``[cram]`` settings,
+but does not yet implement every Python ConfigParser behavior. Its ``(re)``
+patterns use Rust's byte-oriented regex syntax, which does not support
+lookaround or backreferences and differs from Python in some other details.
+
+To test the rewrite, run::
+
+    cargo test
+    cargo clippy --all-targets -- -D warnings
+    cargo build
+    PYTHONPATH="$PWD" CRAM_EXEC="$PWD/target/debug/cram" \
+        target/debug/cram --shell=/bin/sh tests
+
+The development tests use Python as an oracle and to run the legacy Python
+doctests; some legacy lint and distribution tests are skipped if their
+optional tools are not installed. Set ``--shell=/bin/bash`` to exercise
+Bash instead. ``CRAM_EXEC`` directs nested calls in Cram's own tests to the
+Rust executable.
+
 Here's a snippet from `Cram's own test suite`_::
 
     Set up cram alias and example tests:
