@@ -1,0 +1,34 @@
+--- examples/fail.t
++++ examples/fail.t.err
+@@ -1,18 +1,18 @@
+ Output needing escaping:
+ 
+   $ printf '\00\01\02\03\04\05\06\07\010\011\013\014\016\017\020\021\022\n'
+-  foo
++  \x00\x01\x02\x03\x04\x05\x06\x07\x08\t\x0b\x0c\x0e\x0f\x10\x11\x12 (esc)
+   $ printf '\023\024\025\026\027\030\031\032\033\034\035\036\037\040\047\n'
+-  bar
++  \x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f ' (esc)
+ 
+ Wrong output and bad regexes:
+ 
+   $ echo 1
+-  2
++  1
+   $ printf '1\nfoo\n1\n'
+-  +++ (re)
+-  foo\ (re)
+-   (re)
++  1
++  foo
++  1
+ 
+ Filler to force a second diff hunk:
+ 
+@@ -20,5 +20,6 @@
+ Offset regular expression:
+ 
+   $ printf 'foo\n\n1\n'
++  foo
+   
+   \d (re)

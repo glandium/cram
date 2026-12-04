@@ -88,73 +88,34 @@ mod tests {
         assert_eq!(split(OsStr::new("a\\")), Err("No escaped character"));
     }
 
-    #[cfg(feature = "python-oracle")]
+    // Captured from the original argument splitter, including arbitrary Unix bytes.
     #[test]
-    fn agrees_with_python_shlex() {
-        use std::process::Command;
-
-        let cases: &[&[u8]] = &[
-            b"",
-            b" a\tb\n",
-            b"'' \"\"",
-            b"x#y #tag",
-            b"foo'bar baz'",
-            b"'\xff'",
-            b"\xc3\xb1 \\\xff",
-            br#""\$ \` \" \\""#,
-            b"a\\\nb",
-            b"'unfinished",
-            b"unfinished\\",
-            b"\"unfinished\\",
-        ];
+    fn argument_splitting_fixtures() {
         let hex =
             |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
-        let script = r#"import os, shlex, sys
-for encoded in sys.argv[1:]:
-    try:
-        words = shlex.split(os.fsdecode(bytes.fromhex(encoded)))
-        print(str(len(words)) + ':' + ','.join(os.fsencode(w).hex() for w in words))
-    except ValueError as exc:
-        print('error:' + str(exc))
-"#;
-        let mut inputs: Vec<Vec<u8>> = cases.iter().map(|s| s.to_vec()).collect();
-        let alphabet = b"ab #\t\n'\"\\$\xff";
-        let mut seed = 7u32;
-        for _ in 0..256 {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let mut input = Vec::new();
-            for _ in 0..seed % 20 {
-                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                input.push(alphabet[seed as usize % alphabet.len()]);
-            }
-            inputs.push(input);
-        }
-        let mut command = Command::new("python3");
-        command.args(["-c", script]);
-        for input in &inputs {
-            command.arg(hex(input));
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let oracle = String::from_utf8(output.stdout).unwrap();
-        for (input, expected) in inputs.iter().zip(oracle.lines()) {
-            let actual = match split(OsStr::from_bytes(input)) {
+        for (index, line) in include_str!("../tests/fixtures/words.txt")
+            .lines()
+            .enumerate()
+        {
+            let (input, expected) = line.split_once('|').unwrap();
+            let input: Vec<u8> = input
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect();
+            let actual = match split(OsStr::from_bytes(&input)) {
                 Ok(words) => format!(
                     "{}:{}",
                     words.len(),
                     words
                         .iter()
-                        .map(|w| hex(w.as_bytes()))
+                        .map(|word| hex(word.as_bytes()))
                         .collect::<Vec<_>>()
                         .join(",")
                 ),
                 Err(error) => format!("error:{error}"),
             };
-            assert_eq!(actual, expected, "input: {input:?}");
+            assert_eq!(actual, expected, "fixture {index}: {input:?}");
         }
     }
 }
