@@ -129,3 +129,42 @@ fn runs_without_python_on_path() {
     );
     assert_eq!(output.stdout, b".\n# Ran 1 tests, 0 skipped, 0 failed.\n");
 }
+
+#[test]
+fn config_path_preserves_non_utf8_bytes_and_expands_variables() {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::os::unix::ffi::OsStringExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = OsString::from_vec(b"config-\xff".to_vec());
+    fs::write(dir.path().join(&config), b"[cram]\nverbose = true\n").unwrap();
+    fs::write(dir.path().join("case.t"), b"  $ true\n").unwrap();
+    let mut home_config = OsString::from("~/");
+    home_config.push(&config);
+    for config_path in [
+        config.clone(),
+        OsString::from("${CONFIG_PATH}"),
+        OsString::from("${INDIRECT}"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_cram"))
+            .current_dir(dir.path())
+            .env_remove("CRAM")
+            .env("CRAMRC", config_path)
+            .env("CONFIG_PATH", &config)
+            .env("INDIRECT", &home_config)
+            .env("HOME", dir.path())
+            .arg("case.t")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            b"case.t: passed\n# Ran 1 tests, 0 skipped, 0 failed.\n"
+        );
+    }
+}

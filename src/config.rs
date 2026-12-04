@@ -1,10 +1,12 @@
 //! Read the small set of CLI defaults supplied by a Cram configuration file.
 
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
 pub fn read() -> Result<HashMap<String, String>, String> {
-    let raw = std::env::var("CRAMRC").unwrap_or_else(|_| ".cramrc".into());
+    let raw = std::env::var_os("CRAMRC").unwrap_or_else(|| ".cramrc".into());
     let path = expand(&raw);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -69,58 +71,64 @@ pub fn read() -> Result<HashMap<String, String>, String> {
     Ok(defaults)
 }
 
-fn expand(raw: &str) -> PathBuf {
-    let raw = if raw == "~" || raw.starts_with("~/") {
-        format!(
-            "{}{}",
-            std::env::var("HOME").unwrap_or_else(|_| "~".into()),
-            &raw[1..]
-        )
-    } else {
-        raw.to_owned()
-    };
-    let mut result = String::new();
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '$' {
-            result.push(c);
+fn expand(raw: &OsStr) -> PathBuf {
+    let raw = raw.as_bytes();
+    let mut result = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] != b'$' {
+            result.push(raw[i]);
+            i += 1;
             continue;
         }
-        let braced = chars.peek() == Some(&'{');
-        if braced {
-            chars.next();
-        }
-        let mut name = String::new();
-        while chars
-            .peek()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_')
-        {
-            name.push(chars.next().unwrap());
-        }
-        if braced && chars.peek() == Some(&'}') {
-            chars.next();
-        }
-        if name.is_empty() {
-            result.push('$');
-            if braced {
-                result.push('{');
+        let start = i;
+        i += 1;
+        let name;
+        if raw.get(i) == Some(&b'{') {
+            i += 1;
+            let name_start = i;
+            while i < raw.len() && raw[i] != b'}' {
+                i += 1;
             }
-            continue;
-        }
-        if let Ok(value) = std::env::var(&name) {
-            result.push_str(&value);
+            if i == raw.len() {
+                result.extend_from_slice(&raw[start..]);
+                break;
+            }
+            name = &raw[name_start..i];
+            i += 1;
         } else {
-            result.push('$');
-            if braced {
-                result.push('{');
+            let name_start = i;
+            while i < raw.len() && (raw[i].is_ascii_alphanumeric() || raw[i] == b'_') {
+                i += 1;
             }
-            result.push_str(&name);
-            if braced {
-                result.push('}');
-            }
+            name = &raw[name_start..i];
+        }
+        let value = if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
+            None
+        } else {
+            std::env::var_os(OsStr::from_bytes(name))
+        };
+        if let Some(value) = value {
+            result.extend_from_slice(value.as_bytes());
+        } else {
+            result.extend_from_slice(&raw[start..i]);
         }
     }
-    result.into()
+    if (result == b"~" || result.starts_with(b"~/")) && std::env::var_os("HOME").is_some() {
+        let home = std::env::var_os("HOME").unwrap();
+        let mut expanded = home.as_bytes().to_vec();
+        // os.path.expanduser avoids a double slash for HOME=/.
+        if expanded.ends_with(b"/") {
+            expanded.pop();
+        }
+        expanded.extend_from_slice(&result[1..]);
+        result = if expanded.is_empty() {
+            b"/".to_vec()
+        } else {
+            expanded
+        };
+    }
+    PathBuf::from(OsString::from_vec(result))
 }
 
 pub fn boolean(key: &str, value: &str) -> Result<bool, String> {
